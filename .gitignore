@@ -1,0 +1,29 @@
+# --- Secrets: never commit these ---
+.env
+.env.*
+*.pem
+*.key
+.aws/
+credentials
+*.secret
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+
+# --- AWS CDK ---
+cdk.out/
+cdk.context.json
+
+# --- Lambda build artifacts ---
+*.zip
+package/
+
+# --- OS / editor ---
+.DS_Store
+.vscode/
+.idea/
