@@ -1,0 +1,31 @@
+# Secrets: never commit these
+.env
+.env.*
+*.pem
+*.key
+credentials
+credentials.json
+.aws/
+*token*.json
+.claude/settings.local.json
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Generated data (rebuild with: python data/generate_data.py)
+data/output/
+
+# Build artifacts
+*.zip
+.aws-sam/
+cdk.out/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
