@@ -1,30 +1,36 @@
-# Secrets: never commit these
+# --- Secrets: never commit these ---
 .env
 .env.*
 *.pem
 *.key
+*.secret
 credentials
 credentials.json
 .aws/
 *token*.json
 .claude/settings.local.json
 
-# Python
+# --- Python ---
 __pycache__/
 *.py[cod]
 .venv/
 venv/
+*.egg-info/
 .pytest_cache/
 
-# Generated data (rebuild with: python data/generate_data.py)
+# --- Generated data (rebuild with: python data/generate_data.py) ---
 data/output/
 
-# Build artifacts
-*.zip
-.aws-sam/
+# --- AWS CDK / SAM ---
 cdk.out/
+cdk.context.json
+.aws-sam/
 
-# OS / editor
+# --- Lambda build artifacts ---
+*.zip
+package/
+
+# --- OS / editor ---
 .DS_Store
 Thumbs.db
 .vscode/
