@@ -1,7 +1,13 @@
 """Agent side (Steve): Cognito, AgentCore Gateway + Cedar, Guardrails."""
-from aws_cdk import CfnOutput, RemovalPolicy, Stack
+from pathlib import Path
+
+from aws_cdk import CfnOutput, Duration, RemovalPolicy, Stack
+from aws_cdk import aws_bedrockagentcore as agentcore
 from aws_cdk import aws_cognito as cognito
+from aws_cdk import aws_lambda as lambda_
 from constructs import Construct
+
+GATEWAY_CODE = str(Path(__file__).resolve().parent.parent / "gateway")
 
 
 class AgentStack(Stack):
@@ -48,3 +54,78 @@ class AgentStack(Stack):
 
         CfnOutput(self, "UserPoolId", value=user_pool.user_pool_id)
         CfnOutput(self, "UserPoolClientId", value=client.user_pool_client_id)
+
+        # --- Step 5: Gateway stamps the patient ID from the token (spike) ----
+        # Interceptor = the guard. Runs before every tool call, looks up the
+        # logged-in user's patient_id in Cognito, overwrites the tool argument.
+        interceptor_fn = lambda_.Function(
+            self,
+            "GatewayInterceptor",
+            function_name="riverbend-gateway-interceptor",
+            runtime=lambda_.Runtime.PYTHON_3_13,
+            handler="interceptor.handler",
+            code=lambda_.Code.from_asset(GATEWAY_CODE),
+            timeout=Duration.seconds(10),
+            environment={"USER_POOL_ID": user_pool.user_pool_id},
+        )
+        # Read-only: it may look users up, never change them.
+        user_pool.grant(interceptor_fn, "cognito-idp:AdminGetUser")
+
+        # Stand-in tool. Carlos's real records Lambda replaces this later.
+        echo_fn = lambda_.Function(
+            self,
+            "EchoTool",
+            function_name="riverbend-echo-tool",
+            runtime=lambda_.Runtime.PYTHON_3_13,
+            handler="echo_tool.handler",
+            code=lambda_.Code.from_asset(GATEWAY_CODE),
+            timeout=Duration.seconds(10),
+        )
+
+        gateway = agentcore.Gateway(
+            self,
+            "ToolGateway",
+            gateway_name="riverbend-gateway",
+            description="Riverbend tools. Patient ID comes only from the login token.",
+            # Only tokens from OUR pool and OUR app client get in.
+            authorizer_configuration=agentcore.GatewayAuthorizer.using_cognito(
+                user_pool=user_pool,
+                allowed_clients=[client],
+            ),
+            interceptor_configurations=[
+                # pass_request_headers=True so the guard can see the token.
+                agentcore.LambdaInterceptor.for_request(
+                    interceptor_fn, pass_request_headers=True
+                ),
+            ],
+        )
+
+        # The tool the model sees. NOTE: there is NO patient_id field.
+        # The model can only choose WHICH kind of record, never WHOSE.
+        gateway.add_lambda_target(
+            "RecordsTarget",
+            gateway_target_name="records",
+            description="Reads the logged-in patient's own records.",
+            lambda_function=echo_fn,
+            tool_schema=agentcore.ToolSchema.from_inline(
+                [
+                    agentcore.ToolDefinition(
+                        name="get_my_records",
+                        description="Get the logged-in patient's own records of one type.",
+                        input_schema=agentcore.SchemaDefinition(
+                            type=agentcore.SchemaDefinitionType.OBJECT,
+                            properties={
+                                "record_type": agentcore.SchemaDefinition(
+                                    type=agentcore.SchemaDefinitionType.STRING,
+                                    description="One of: appointments, medications, "
+                                    "bills, visit_summaries",
+                                ),
+                            },
+                            required=["record_type"],
+                        ),
+                    )
+                ]
+            ),
+        )
+
+        CfnOutput(self, "GatewayUrl", value=gateway.gateway_url or "")
