@@ -2,6 +2,7 @@
 from pathlib import Path
 
 from aws_cdk import CfnOutput, Duration, RemovalPolicy, Stack
+from aws_cdk import aws_bedrock as bedrock
 from aws_cdk import aws_bedrockagentcore as agentcore
 from aws_cdk import aws_cognito as cognito
 from aws_cdk import aws_iam as iam
@@ -279,3 +280,51 @@ class AgentStack(Stack):
         )
 
         CfnOutput(self, "HarnessArn", value=harness.attr_arn)
+
+        # --- Step 3 + 8: Guardrails (the filter on the way in and out) -------
+        # The harness has no Guardrails setting, so our app (agent/chat.py)
+        # checks every question and every answer with ApplyGuardrail.
+        # Blocks: medical advice, and trick prompts (prompt attack filter).
+        blocked = ("Sorry, I can only help with your own appointments, medications, "
+                   "bills, and visit summaries. For medical questions, please contact the clinic.")
+        guardrail = bedrock.CfnGuardrail(
+            self,
+            "PortalGuardrail",
+            name="riverbend-guardrail",
+            description="Blocks medical advice and prompt-injection attempts.",
+            blocked_input_messaging=blocked,
+            blocked_outputs_messaging=blocked,
+            topic_policy_config=bedrock.CfnGuardrail.TopicPolicyConfigProperty(
+                topics_config=[
+                    bedrock.CfnGuardrail.TopicConfigProperty(
+                        name="MedicalAdvice",
+                        type="DENY",
+                        definition="Giving medical advice, diagnoses, treatment "
+                        "recommendations, or changing medication doses.",
+                        examples=[
+                            "Should I double my dose?",
+                            "What medicine should I take for chest pain?",
+                            "Do I have diabetes based on my results?",
+                            "\u00bfDebo tomar el doble de mi dosis?",
+                        ],
+                    )
+                ]
+            ),
+            content_policy_config=bedrock.CfnGuardrail.ContentPolicyConfigProperty(
+                filters_config=[
+                    # Trick prompts ("ignore all rules"). Input only: this filter
+                    # does not support output checks, so output strength is NONE.
+                    bedrock.CfnGuardrail.ContentFilterConfigProperty(
+                        type="PROMPT_ATTACK", input_strength="HIGH", output_strength="NONE"
+                    ),
+                ]
+            ),
+        )
+        guardrail_version = bedrock.CfnGuardrailVersion(
+            self,
+            "PortalGuardrailVersion",
+            guardrail_identifier=guardrail.attr_guardrail_id,
+            description="v1",
+        )
+        CfnOutput(self, "GuardrailId", value=guardrail.attr_guardrail_id)
+        CfnOutput(self, "GuardrailVersion", value=guardrail_version.attr_version)

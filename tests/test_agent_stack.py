@@ -80,3 +80,16 @@ def test_harness_role_only_trusts_agentcore_in_our_account():
     (trust,) = role["Properties"]["AssumeRolePolicyDocument"]["Statement"]
     assert trust["Principal"] == {"Service": "bedrock-agentcore.amazonaws.com"}
     assert "aws:SourceAccount" in json.dumps(trust["Condition"])
+
+
+def test_guardrail_blocks_medical_advice_and_prompt_attacks():
+    g = next(iter(_template().find_resources("AWS::Bedrock::Guardrail").values()))["Properties"]
+    topics = g["TopicPolicyConfig"]["TopicsConfig"]
+    assert any(t["Name"] == "MedicalAdvice" and t["Type"] == "DENY" for t in topics)
+    filters = {f["Type"]: f for f in g["ContentPolicyConfig"]["FiltersConfig"]}
+    assert filters["PROMPT_ATTACK"]["InputStrength"] == "HIGH"
+    assert g["BlockedInputMessaging"] and g["BlockedOutputsMessaging"]
+
+
+def test_guardrail_has_a_published_version():
+    assert _template().find_resources("AWS::Bedrock::GuardrailVersion")

@@ -33,6 +33,7 @@ HARNESS_TOOL = "get_my_records"              # name the model sees
 GATEWAY_TOOL = "records___get_my_records"    # Gateway names tools <target>___<tool>
 RECORD_TYPES = {"appointments", "medications", "bills", "visit_summaries"}
 MAX_TOOL_ROUNDS = 4  # tool handoffs allowed per question
+BLOCKED_FALLBACK = "Sorry, I can't help with that. Please contact the clinic."
 
 
 def stack_output(session, key):
@@ -103,6 +104,11 @@ class Chat:
         self.harness = session.client("bedrock-agentcore", config=Config(read_timeout=180))
         self.harness_arn = stack_output(session, "HarnessArn")
         self.gateway_url = stack_output(session, "GatewayUrl")
+        # Guardrails: required. If these outputs are missing we stop (fail closed).
+        self.guard = session.client("bedrock-runtime")
+        self.guard_id = stack_output(session, "GuardrailId")
+        self.guard_version = stack_output(session, "GuardrailVersion")
+        self.guardrail_blocks = []  # (INPUT or OUTPUT, text) for tests and the article
         self.access_token = access_token
         self.session_id = str(uuid.uuid4())  # same ID for every turn of this chat
         self.verbose = verbose
@@ -112,7 +118,31 @@ class Chat:
         if self.verbose:
             print(f"   [app] {msg}")
 
+    def _guard(self, source, text):
+        """Run text through Guardrails. Returns the safe replacement text if blocked, else None."""
+        if not text.strip():
+            return None
+        result = self.guard.apply_guardrail(
+            guardrailIdentifier=self.guard_id,
+            guardrailVersion=self.guard_version,
+            source=source,
+            content=[{"text": {"text": text}}],
+        )
+        if result["action"] == "GUARDRAIL_INTERVENED":
+            self.guardrail_blocks.append((source, text))
+            self.log(f"Guardrails blocked the {source.lower()}")
+            return result["outputs"][0]["text"] if result.get("outputs") else BLOCKED_FALLBACK
+        return None
+
     def ask(self, question):
+        """Send one question through Guardrails, the chatbot, and Guardrails again."""
+        blocked = self._guard("INPUT", question)
+        if blocked:
+            return blocked  # never reaches the model
+        reply = self._ask_model(question)
+        return self._guard("OUTPUT", reply) or reply
+
+    def _ask_model(self, question):
         """Send one question. Runs tool handoffs until the model is done. Returns the reply text."""
         messages = [{"role": "user", "content": [{"text": question}]}]
         # Our own cap on tool rounds per question. The harness's max_iterations
