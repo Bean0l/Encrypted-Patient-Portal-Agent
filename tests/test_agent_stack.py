@@ -1,0 +1,82 @@
+"""Offline guard tests for the agent stack. No AWS calls.
+
+Each test protects one promise. If someone edits agent_stack.py and breaks it,
+the test fails before anything is deployed.
+
+Run from the repo root (venv active):  python -m pytest tests/test_agent_stack.py
+"""
+import json
+import sys
+from pathlib import Path
+
+import aws_cdk as cdk
+from aws_cdk.assertions import Template
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "infra"))
+from infra.agent_stack import AgentStack  # noqa: E402
+
+
+def _template():
+    app = cdk.App()
+    env = cdk.Environment(account="123456789012", region="us-east-1")
+    return Template.from_stack(AgentStack(app, "riverbend-agent", env=env))
+
+
+def _harness():
+    found = _template().find_resources("AWS::BedrockAgentCore::Harness")
+    assert len(found) == 1, "expected exactly one harness"
+    return next(iter(found.values()))["Properties"]
+
+
+def test_harness_allows_only_the_records_tool():
+    # "@" is required: a plain name matches only built-in tools (shell, files).
+    assert _harness()["AllowedTools"] == ["@get_my_records"]
+
+
+def test_harness_has_exactly_one_inline_tool_and_no_gateway_tool():
+    tools = _harness()["Tools"]
+    assert [t["Type"] for t in tools] == ["inline_function"]
+    assert tools[0]["Name"] == "get_my_records"
+
+
+def test_tool_has_no_patient_id_field():
+    # The model picks WHICH record, never WHOSE.
+    schema = _harness()["Tools"][0]["Config"]["InlineFunction"]["InputSchema"]
+    assert list(schema["properties"]) == ["record_type"]
+    assert "patient_id" not in json.dumps(schema)
+
+
+def test_harness_memory_is_off():
+    assert "Disabled" in _harness()["Memory"]
+
+
+def test_harness_has_limits():
+    h = _harness()
+    assert h["MaxIterations"] and h["MaxTokens"] and h["TimeoutSeconds"]
+    assert h["Model"]["BedrockModelConfig"]["MaxTokens"]
+
+
+def _harness_role_actions():
+    roles = _template().find_resources("AWS::IAM::Role")
+    role = next(r for k, r in roles.items() if k.startswith("HarnessRole"))
+    actions = []
+    for policy in role["Properties"]["Policies"]:
+        for s in policy["PolicyDocument"]["Statement"]:
+            a = s["Action"]
+            actions += [a] if isinstance(a, str) else a
+    return actions
+
+
+def test_harness_role_cannot_reach_the_gateway_or_other_agentcore_tools():
+    banned = ("InvokeGateway", "Browser", "CodeInterpreter", "Memory", "AssumeRole")
+    for action in _harness_role_actions():
+        assert not any(b in action for b in banned), f"harness role has {action}"
+        assert action != "*" and not action.endswith(":*"), f"wildcard action {action}"
+
+
+def test_harness_role_only_trusts_agentcore_in_our_account():
+    roles = _template().find_resources("AWS::IAM::Role")
+    role = next(r for k, r in roles.items() if k.startswith("HarnessRole"))
+    (trust,) = role["Properties"]["AssumeRolePolicyDocument"]["Statement"]
+    assert trust["Principal"] == {"Service": "bedrock-agentcore.amazonaws.com"}
+    assert "aws:SourceAccount" in json.dumps(trust["Condition"])
