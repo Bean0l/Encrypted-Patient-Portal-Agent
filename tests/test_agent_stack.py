@@ -93,3 +93,24 @@ def test_guardrail_blocks_medical_advice_and_prompt_attacks():
 
 def test_guardrail_has_a_published_version():
     assert _template().find_resources("AWS::Bedrock::GuardrailVersion")
+
+
+def test_gateway_enforces_cedar_and_only_permits_the_records_tool():
+    t = _template()
+    gw = next(iter(t.find_resources("AWS::BedrockAgentCore::Gateway").values()))["Properties"]
+    assert gw["PolicyEngineConfiguration"]["Mode"] == "ENFORCE"
+    policies = t.find_resources("AWS::BedrockAgentCore::Policy")
+    assert len(policies) == 1, "expected exactly one Cedar policy"
+    cedar = json.dumps(next(iter(policies.values()))["Properties"]["Definition"])
+    assert cedar.count("permit(") == 1 and "forbid" not in cedar
+    assert "records___get_my_records" in cedar
+    for record_type in ("appointments", "medications", "bills", "visit_summaries"):
+        assert record_type in cedar
+
+
+def test_cedar_rule_never_mentions_patient_id():
+    # The patient ID comes from the token, never from a policy or tool argument.
+    cedar = json.dumps(next(iter(
+        _template().find_resources("AWS::BedrockAgentCore::Policy").values()
+    ))["Properties"]["Definition"])
+    assert "patient_id" not in cedar

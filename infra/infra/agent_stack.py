@@ -17,6 +17,9 @@ MODEL_PROFILE = "us.anthropic.claude-sonnet-5-5"
 MODEL_ID = "anthropic.claude-sonnet-5-5"
 MODEL_REGIONS = ["us-east-1", "us-east-2", "us-west-2"]
 
+# Record types the tool accepts. Shared by the tool schema and the Cedar rule.
+RECORD_TYPES = ["appointments", "medications", "bills", "visit_summaries"]
+
 # Harness names allow letters, digits, and underscores only (no dashes).
 HARNESS_NAME = "riverbend_agent"
 
@@ -40,7 +43,7 @@ GET_MY_RECORDS_SCHEMA = {
     "properties": {
         "record_type": {
             "type": "string",
-            "enum": ["appointments", "medications", "bills", "visit_summaries"],
+            "enum": RECORD_TYPES,
             "description": "Which kind of record to get.",
         }
     },
@@ -120,9 +123,22 @@ class AgentStack(Stack):
             timeout=Duration.seconds(10),
         )
 
+        # Cedar rules engine: the second guard at the Gateway. Anything no
+        # policy permits is DENIED (default deny).
+        policy_engine = agentcore.PolicyEngine(
+            self,
+            "ToolPolicyEngine",
+            policy_engine_name="riverbend_policy_engine",
+            description="Which tools may be called, and with what arguments.",
+        )
+
         gateway = agentcore.Gateway(
             self,
             "ToolGateway",
+            policy_engine_configuration=agentcore.GatewayPolicyEngineConfig(
+                policy_engine=policy_engine,
+                mode=agentcore.PolicyEngineMode.ENFORCE,  # really block, not just log
+            ),
             gateway_name="riverbend-gateway",
             description="Riverbend tools. Patient ID comes only from the login token.",
             # Only tokens from OUR pool and OUR app client get in.
@@ -167,6 +183,30 @@ class AgentStack(Stack):
         )
 
         CfnOutput(self, "GatewayUrl", value=gateway.gateway_url or "")
+
+        # The ONE rule: get_my_records, and only for one real record type per
+        # call. No other tool is permitted, so bulk or other lookups are denied.
+        # (The rule does not look at patient_id on purpose: the patient ID comes
+        # from the login token, set by the interceptor, never by a policy.)
+        allowed = " || ".join(f'context.input.record_type == "{t}"' for t in RECORD_TYPES)
+        policy_engine.add_policy(
+            "OneRecordTypePerCall",
+            policy_name="one_record_type_per_call",
+            description="Permit get_my_records for one valid record type per call. Everything else is denied.",
+            statement=agentcore.PolicyStatement.from_cedar(
+                f'''
+                permit(
+                  principal,
+                  action == AgentCore::Action::"records___get_my_records",
+                  resource == AgentCore::Gateway::"{gateway.gateway_arn}"
+                )
+                when {{ {allowed} }};
+                '''
+            ),
+            # Fail the deploy on any Cedar warning, so a typo can't silently
+            # leave the Gateway open or lock everyone out.
+            validation_mode=agentcore.PolicyValidationMode.FAIL_ON_ANY_FINDINGS,
+        )
 
         # --- Steps 2 + 4: The chatbot (AgentCore managed harness) ------------
         # The harness runs the agent loop: model + system prompt + one tool.
