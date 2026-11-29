@@ -13,8 +13,8 @@ GATEWAY_CODE = str(Path(__file__).resolve().parent.parent / "gateway")
 
 # The chatbot's model. A "us." inference profile routes to us-east-1, us-east-2,
 # or us-west-2, so the role must allow the model in all three.
-MODEL_PROFILE = "us.anthropic.claude-sonnet-5-5"
-MODEL_ID = "anthropic.claude-sonnet-5-5"
+MODEL_PROFILE = "us.anthropic.claude-sonnet-4-6"
+MODEL_ID = "anthropic.claude-sonnet-4-6"
 MODEL_REGIONS = ["us-east-1", "us-east-2", "us-west-2"]
 
 # Record types the tool accepts. Shared by the tool schema and the Cedar rule.
