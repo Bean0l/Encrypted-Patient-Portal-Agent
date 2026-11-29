@@ -3,9 +3,12 @@
 .env.*
 *.pem
 *.key
-.aws/
-credentials
 *.secret
+credentials
+credentials.json
+.aws/
+*token*.json
+.claude/settings.local.json
 
 # --- Python ---
 __pycache__/
@@ -15,9 +18,13 @@ venv/
 *.egg-info/
 .pytest_cache/
 
-# --- AWS CDK ---
+# --- Generated data (rebuild with: python data/generate_data.py) ---
+data/output/
+
+# --- AWS CDK / SAM ---
 cdk.out/
 cdk.context.json
+.aws-sam/
 
 # --- Lambda build artifacts ---
 *.zip
@@ -25,5 +32,6 @@ package/
 
 # --- OS / editor ---
 .DS_Store
+Thumbs.db
 .vscode/
 .idea/
