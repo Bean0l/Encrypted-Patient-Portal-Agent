@@ -15,10 +15,13 @@ a patient ID from the chat or the tool arguments.
 import base64
 import json
 import os
+import re
 
 import boto3
 
 USER_POOL_ID = os.environ["USER_POOL_ID"]
+# A real patient ID is exactly "P" plus 3 digits (P001, P007, ...). Anything else is refused.
+PATIENT_ID_FORMAT = re.compile(r"P[0-9]{3}")
 cognito = boto3.client("cognito-idp")
 
 
@@ -66,7 +69,7 @@ def _patient_id_from_token(headers):
     user = cognito.admin_get_user(UserPoolId=USER_POOL_ID, Username=claims["username"])
     attrs = {a["Name"]: a["Value"] for a in user["UserAttributes"]}
     patient_id = attrs["custom:patient_id"]
-    if len(patient_id) != 4 or not patient_id.startswith("P"):
+    if not PATIENT_ID_FORMAT.fullmatch(patient_id):
         raise ValueError("unexpected patient_id format")
     return patient_id
 
