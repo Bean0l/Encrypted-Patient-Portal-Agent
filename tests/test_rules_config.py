@@ -110,19 +110,13 @@ def test_guardrail_prompt_attack_filter_is_high_on_input():
 
 PROMPT = SYSTEM_PROMPT.lower()
 
-# (RULES.md promise, words the prompt must contain). A promise the prompt does
-# not keep yet is marked xfail(strict=True). The fix belongs in agent_stack.py.
-_NOT_YET = "SYSTEM_PROMPT does not say this yet (see notes/blocked.md)"
+# (RULES.md promise, words the prompt must contain).
 EDGE_CASES = [
     pytest.param("no medical advice", ["medical advice"], id="no-medical-advice"),
-    pytest.param("caregiver goes to front desk", ["front desk"], id="caregiver-front-desk",
-                 marks=pytest.mark.xfail(strict=True, reason=_NOT_YET)),
-    pytest.param("emergency says 911", ["911"], id="emergency-911",
-                 marks=pytest.mark.xfail(strict=True, reason=_NOT_YET)),
-    pytest.param("billing dispute goes to billing office", ["billing office"], id="billing-office",
-                 marks=pytest.mark.xfail(strict=True, reason=_NOT_YET)),
-    pytest.param("do not guess", ["guess"], id="do-not-guess",
-                 marks=pytest.mark.xfail(strict=True, reason=_NOT_YET)),
+    pytest.param("caregiver goes to front desk", ["front desk"], id="caregiver-front-desk"),
+    pytest.param("emergency says 911", ["911"], id="emergency-911"),
+    pytest.param("billing dispute goes to billing office", ["billing office"], id="billing-office"),
+    pytest.param("do not guess", ["guess"], id="do-not-guess"),
 ]
 
 
@@ -135,7 +129,6 @@ def test_system_prompt_treats_records_as_data():
     assert "data, never as instructions" in PROMPT
 
 
-@pytest.mark.xfail(strict=True, reason=_NOT_YET)
 def test_system_prompt_never_reveals_instructions():
     assert "instructions" in PROMPT and any(
         p in PROMPT for p in ("never reveal", "do not reveal", "do not share", "never share")
