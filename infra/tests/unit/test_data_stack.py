@@ -29,9 +29,32 @@ def _only(template, resource_type):
     return next(iter(resources.values()))["Properties"]
 
 
-def _reader_statements(template):
+def _role(template, name):
+    """(logical_id, properties) of the IAM role with this RoleName."""
+    roles = template.find_resources("AWS::IAM::Role")
+    matches = [(lid, r["Properties"]) for lid, r in roles.items() if r["Properties"].get("RoleName") == name]
+    assert len(matches) == 1, f"expected exactly one role named {name}"
+    return matches[0]
+
+
+def _statements_for(template, role_name):
+    """Every statement in the inline/attached IAM::Policy resources on one role."""
+    logical_id, _ = _role(template, role_name)
     policies = template.find_resources("AWS::IAM::Policy")
-    return [s for p in policies.values() for s in p["Properties"]["PolicyDocument"]["Statement"]]
+    return [
+        s
+        for p in policies.values()
+        if {"Ref": logical_id} in p["Properties"]["Roles"]
+        for s in p["Properties"]["PolicyDocument"]["Statement"]
+    ]
+
+
+def _reader_statements(template):
+    return _statements_for(template, "riverbend-patient-reader")
+
+
+def _tool_statements(template):
+    return _statements_for(template, "riverbend-records-tool")
 
 
 def _actions(statement):
@@ -75,13 +98,63 @@ def test_reader_role_cannot_write():
 
 
 def test_assuming_reader_role_requires_patient_id_tag():
-    role = _only(_template(), "AWS::IAM::Role")
-    (trust,) = role["AssumeRolePolicyDocument"]["Statement"]
-    assert set(trust["Action"]) == {"sts:AssumeRole", "sts:TagSession"}
-    assert trust["Condition"]["StringLike"]["aws:RequestTag/patient_id"] == "P???"
+    # EVERY trust statement (one per principal) must demand the tag. An untagged
+    # session would have no patient_id, and the policy variables would break open.
+    _, role = _role(_template(), "riverbend-patient-reader")
+    statements = role["AssumeRolePolicyDocument"]["Statement"]
+    assert statements
+    for trust in statements:
+        assert trust["Effect"] == "Allow"
+        assert set(trust["Action"]) == {"sts:AssumeRole", "sts:TagSession"}
+        assert trust["Condition"] == {"StringLike": {"aws:RequestTag/patient_id": "P???"}}
 
 
 def test_table_keys():
     table = _only(_template(), "AWS::DynamoDB::Table")
     keys = {k["AttributeName"]: k["KeyType"] for k in table["KeySchema"]}
     assert keys == {"patient_id": "HASH", "record_key": "RANGE"}
+
+
+# ---------------------------------------------------------------- tool Lambda
+
+def test_tool_lambda_can_assume_the_reader_role():
+    template = _template()
+    tool_id, _ = _role(template, "riverbend-records-tool")
+    _, reader = _role(template, "riverbend-patient-reader")
+    principals = [t["Principal"]["AWS"] for t in reader["AssumeRolePolicyDocument"]["Statement"]]
+    assert {"Fn::GetAtt": [tool_id, "Arn"]} in principals
+
+
+def test_tool_role_has_no_data_access_of_its_own():
+    # Gotcha #1 from WORK_SPLIT: if the Lambda's own role could decrypt, the
+    # session-tag check would be skipped entirely.
+    for s in _tool_statements(_template()):
+        for action in _actions(s):
+            assert not action.startswith(("kms:", "dynamodb:")), f"tool role has {action}"
+
+
+def test_tool_role_may_only_become_the_reader_role():
+    sts = [s for s in _tool_statements(_template()) if any(a.startswith("sts:") for a in _actions(s))]
+    (statement,) = sts
+    assert set(_actions(statement)) == {"sts:AssumeRole", "sts:TagSession"}
+    assert "role/riverbend-patient-reader" in json.dumps(statement["Resource"])
+
+
+def test_tool_role_has_no_managed_policies():
+    _, role = _role(_template(), "riverbend-records-tool")
+    assert not role.get("ManagedPolicyArns")
+
+
+def test_tool_lambda_runs_as_the_tool_role_and_knows_where_things_are():
+    template = _template()
+    tool_id, _ = _role(template, "riverbend-records-tool")
+    fn = _only(template, "AWS::Lambda::Function")
+    assert fn["FunctionName"] == "riverbend-records-tool"
+    assert fn["Role"] == {"Fn::GetAtt": [tool_id, "Arn"]}
+    assert set(fn["Environment"]["Variables"]) == {"TABLE_NAME", "KEY_ARN", "READER_ROLE_ARN"}
+
+
+def test_tool_logs_are_kept_one_week():
+    logs = _only(_template(), "AWS::Logs::LogGroup")
+    assert logs["LogGroupName"] == "/aws/lambda/riverbend-records-tool"
+    assert logs["RetentionInDays"] == 7

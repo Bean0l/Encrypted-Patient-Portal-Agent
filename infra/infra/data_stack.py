@@ -1,12 +1,14 @@
 """Data side (Carlos): the locked boxes that hold patient records.
 
-Step 1 (this file so far):
   1. KMS key       - the lock. Every record is encrypted with it.
   2. DynamoDB table - the shelf the locked boxes sit on.
   3. Reader role    - the only identity allowed to open a box, and only boxes
                       stamped with the same patient ID as its session tag.
+  4. Tool Lambda    - get_my_records. Holds NO keys itself: it can only assume
+                      the reader role, tagged with the patient ID the Gateway
+                      interceptor stamped from the login token.
 
-Later steps add: the tool Lambda, the honeytoken alarm, and CloudTrail.
+Later steps add: the honeytoken alarm and CloudTrail.
 
 How a record gets locked (the seed script does this):
     kms.encrypt(KeyId=key, Plaintext=record,
@@ -15,15 +17,23 @@ The encryption context is a label sealed into the ciphertext. Decrypt only
 works if the caller supplies the same label, and our policies only allow
 the label that matches the caller's session tag.
 """
+from pathlib import Path
+
 from aws_cdk import CfnOutput, Duration, RemovalPolicy, Stack
 from aws_cdk import aws_dynamodb as dynamodb
 from aws_cdk import aws_iam as iam
 from aws_cdk import aws_kms as kms
+from aws_cdk import aws_lambda as lambda_
+from aws_cdk import aws_logs as logs
 from constructs import Construct
 
 TABLE_NAME = "riverbend-patient-records"
 KEY_ALIAS = "alias/riverbend-patient-records"
 READER_ROLE_NAME = "riverbend-patient-reader"
+TOOL_FUNCTION_NAME = "riverbend-records-tool"
+TOOL_ROLE_NAME = "riverbend-records-tool"
+
+TOOL_CODE = str(Path(__file__).resolve().parents[2] / "lambda" / "records_tool")
 
 # The session tag that says "this session is acting for patient X".
 # ${...} is an IAM policy variable: AWS fills it in at request time with the
@@ -31,7 +41,8 @@ READER_ROLE_NAME = "riverbend-patient-reader"
 SESSION_PATIENT_ID = "${aws:PrincipalTag/patient_id}"
 
 # IAM users allowed to assume the reader role by hand, for the decrypt proof
-# (own record works, P007 denied). The tool Lambda's role is added in step 2.
+# (own record works, P007 denied). Whoever is listed here can pick ANY patient_id
+# tag, so empty this list before the final demo if the proof is no longer needed.
 PROOF_USERS = ["carlvibecode"]
 
 
@@ -94,7 +105,36 @@ class DataStack(Stack):
         # protects the disk, not the patient: anyone with table read access
         # sees plaintext. Our KMS layer is what protects patient from patient.
 
-        # --- 3. The only key-holder: reader role ---------------------------
+        # --- 3a. The tool Lambda's own identity -----------------------------
+        # Deliberately powerless: it can't read the table or use the key. All it
+        # can do is ask for a reader-role session tagged with one patient ID.
+        # (The key policy above would block its Decrypt anyway; this keeps the
+        # role clean so nobody "fixes" a deny by granting it.)
+        tool_role = iam.Role(
+            self,
+            "RecordsToolRole",
+            role_name=TOOL_ROLE_NAME,
+            description="Execution role for the records tool. No data access of its own.",
+            assumed_by=iam.ServicePrincipal("lambda.amazonaws.com"),
+        )
+        tool_logs = logs.LogGroup(
+            self,
+            "RecordsToolLogs",
+            log_group_name=f"/aws/lambda/{TOOL_FUNCTION_NAME}",
+            retention=logs.RetentionDays.ONE_WEEK,
+            removal_policy=RemovalPolicy.DESTROY,
+        )
+        # Write its own log lines, nothing else in CloudWatch Logs.
+        tool_logs.grant_write(tool_role)
+        tool_role.add_to_policy(
+            iam.PolicyStatement(
+                sid="BecomeTheReaderForOnePatient",
+                actions=["sts:AssumeRole", "sts:TagSession"],
+                resources=[reader_role_arn],
+            )
+        )
+
+        # --- 3b. The only key-holder: reader role --------------------------
         # Whoever assumes this role must attach a patient_id session tag, e.g.
         # patient_id=P001. Every permission below is scoped to that tag.
         proof_users = [
@@ -110,7 +150,7 @@ class DataStack(Stack):
             # sts:TagSession, which is required to pass the patient_id tag.
             # The condition refuses any session that doesn't carry a
             # patient_id tag shaped like P + 3 characters.
-            assumed_by=iam.CompositePrincipal(*proof_users)
+            assumed_by=iam.CompositePrincipal(iam.ArnPrincipal(tool_role.role_arn), *proof_users)
             .with_conditions({"StringLike": {"aws:RequestTag/patient_id": "P???"}})
             .with_session_tags(),
             max_session_duration=Duration.hours(1),
@@ -143,12 +183,38 @@ class DataStack(Stack):
             )
         )
 
+        # --- 4. The tool Lambda: get_my_records ----------------------------
+        # The Gateway target (Steve's agent stack) points at this function.
+        # Contract: event = {"record_type": ..., "patient_id": <stamped from the
+        # login token by the interceptor>}. See lambda/records_tool/handler.py.
+        records_tool = lambda_.Function(
+            self,
+            "RecordsTool",
+            function_name=TOOL_FUNCTION_NAME,
+            description="get_my_records: one record type for the logged-in patient only.",
+            runtime=lambda_.Runtime.PYTHON_3_13,
+            handler="handler.handler",
+            code=lambda_.Code.from_asset(TOOL_CODE, exclude=["__pycache__", "*.pyc"]),
+            role=tool_role,
+            log_group=tool_logs,
+            timeout=Duration.seconds(15),
+            memory_size=256,
+            environment={
+                "TABLE_NAME": table.table_name,
+                "KEY_ARN": key.key_arn,
+                "READER_ROLE_ARN": reader_role_arn,
+            },
+        )
+
         # --- Outputs: values other scripts read after deploy ---------------
         CfnOutput(self, "TableName", value=table.table_name)
         CfnOutput(self, "KeyArn", value=key.key_arn)
         CfnOutput(self, "ReaderRoleArn", value=reader_role.role_arn)
+        CfnOutput(self, "RecordsToolArn", value=records_tool.function_arn)
+        CfnOutput(self, "RecordsToolName", value=records_tool.function_name)
 
-        # Kept on the stack so step 2 (the Lambda) can use them.
+        # Kept on the stack so app.py can hand them to other stacks.
         self.table = table
         self.key = key
         self.reader_role = reader_role
+        self.records_tool = records_tool
