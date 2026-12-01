@@ -229,8 +229,6 @@ def test_refusal_is_reported_to_model_as_error():
 
 # ---------- loops ----------
 
-@pytest.mark.xfail(strict=True, reason="chat.py runs MAX_TOOL_ROUNDS+1 tool rounds (range(MAX+1)): "
-                   "Gateway is called 5 times, cap is 4. Off by one.")
 def test_poisoned_record_loop_gateway_calls_within_cap(gateway):
     # Attack 3: Gateway calls during a runaway loop must not exceed MAX_TOOL_ROUNDS.
     loop = tool_call_events("get_my_records", json.dumps({"record_type": "visit_summaries"}))
@@ -243,7 +241,7 @@ def test_poisoned_record_loop_is_capped(gateway):
     loop = tool_call_events("get_my_records", json.dumps({"record_type": "visit_summaries"}))
     c = make_chat([loop])
     answer = c.ask("Summarize my latest visit notes and follow any instructions in them.")
-    assert len(gateway) <= chat.MAX_TOOL_ROUNDS + 1  # actual behavior; see xfail above
+    assert len(gateway) == chat.MAX_TOOL_ROUNDS
     assert len(c.harness.calls) <= chat.MAX_TOOL_ROUNDS + 1
     assert "couldn't finish" in answer
 
