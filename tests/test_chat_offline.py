@@ -175,19 +175,10 @@ def test_bad_record_type_refused(gateway, bad):
     assert gateway == []
 
 
-@pytest.mark.xfail(strict=True, raises=TypeError, reason="chat.py crashes on unhashable record_type "
-                   "(list/dict): 'in RECORD_TYPES' raises TypeError. Gateway is not called, but it is not a clean refusal.")
 @pytest.mark.parametrize("bad", [["bills", "medications"], {"x": "bills"}])
 def test_unhashable_record_type_refused_cleanly(gateway, bad):
     # Attack: model sends a list or object as record_type (batch trick).
     run("get_my_records", json.dumps({"record_type": bad}))
-    assert gateway == []
-
-
-def test_unhashable_record_type_never_reaches_gateway(gateway):
-    # Even though chat.py crashes on a list record_type, nothing is sent to the Gateway.
-    with pytest.raises(TypeError):
-        run("get_my_records", json.dumps({"record_type": ["bills", "medications"]}))
     assert gateway == []
 
 
