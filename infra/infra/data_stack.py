@@ -7,8 +7,11 @@
   4. Tool Lambda    - get_my_records. Holds NO keys itself: it can only assume
                       the reader role, tagged with the patient ID the Gateway
                       interceptor stamped from the login token.
-
-Later steps add: the honeytoken alarm and CloudTrail.
+  5. CloudTrail     - the security camera. Records every AWS call (who, what,
+                      allowed or denied) and streams it to CloudWatch Logs.
+  6. Two alarms     - tripwires on those logs:
+                      honeytoken: anyone becomes, decrypts, or asks for P999
+                      lock-denied: a lock refused the reader role (near miss)
 
 How a record gets locked (the seed script does this):
     kms.encrypt(KeyId=key, Plaintext=record,
@@ -20,11 +23,17 @@ the label that matches the caller's session tag.
 from pathlib import Path
 
 from aws_cdk import CfnOutput, Duration, RemovalPolicy, Stack
+from aws_cdk import aws_cloudtrail as cloudtrail
+from aws_cdk import aws_cloudwatch as cloudwatch
+from aws_cdk import aws_cloudwatch_actions as cw_actions
 from aws_cdk import aws_dynamodb as dynamodb
 from aws_cdk import aws_iam as iam
 from aws_cdk import aws_kms as kms
 from aws_cdk import aws_lambda as lambda_
 from aws_cdk import aws_logs as logs
+from aws_cdk import aws_s3 as s3
+from aws_cdk import aws_sns as sns
+from aws_cdk import aws_sns_subscriptions as subs
 from constructs import Construct
 
 TABLE_NAME = "riverbend-patient-records"
@@ -39,6 +48,48 @@ TOOL_CODE = str(Path(__file__).resolve().parents[2] / "lambda" / "records_tool")
 # ${...} is an IAM policy variable: AWS fills it in at request time with the
 # value of the caller's patient_id session tag.
 SESSION_PATIENT_ID = "${aws:PrincipalTag/patient_id}"
+
+# --- Tripwires (CloudWatch Logs metric filter patterns) --------------------
+# The honeytoken patient: no login exists for it, so NOTHING legitimate ever
+# touches it. Must match CANARY_PATIENT_ID in data/generate_data.py.
+HONEYTOKEN_ID = "P999"
+METRIC_NAMESPACE = "Riverbend"
+TRAIL_LOG_GROUP = "/riverbend/cloudtrail"
+
+# Field names below were checked against real CloudTrail events from this
+# account. Gotcha: when KMS DENIES a Decrypt, CloudTrail logs
+# requestParameters as null, so a denied attempt on P999's box can't be told
+# apart from any other denial. That's why there are two alarms:
+#   honeytoken  - P999 was actually reached (a session became P999, or a P999
+#                 record was decrypted, or the tool was asked for P999)
+#   lock-denied - a lock refused the reader role (whose box isn't recorded)
+HONEYTOKEN_PATTERNS = {
+    # The tool was called for P999. Fastest: Lambda logs arrive in seconds.
+    "ToolAskedForHoneytoken": f'{{ $.patient_id = "{HONEYTOKEN_ID}" }}',
+    # Someone got a reader session tagged P999 (CloudTrail logs session tags).
+    "SessionBecameHoneytoken": (
+        '{ ($.eventSource = "sts.amazonaws.com") && ($.eventName = "AssumeRole") && '
+        f'($.requestParameters.tags[0].key = "patient_id") && '
+        f'($.requestParameters.tags[0].value = "{HONEYTOKEN_ID}") }}'
+    ),
+    # A P999 record was decrypted. Decrypt only: the seed script ENCRYPTS
+    # P999's records, and re-seeding must not set off the alarm.
+    "HoneytokenDecrypted": (
+        '{ ($.eventSource = "kms.amazonaws.com") && ($.eventName = "Decrypt") && '
+        f'($.requestParameters.encryptionContext.patient_id = "{HONEYTOKEN_ID}") }}'
+    ),
+}
+LOCK_DENIED_PATTERNS = {
+    # The tool hit a lock (its log line says outcome=denied).
+    "ToolHitALock": '{ $.outcome = "denied" }',
+    # KMS refused a reader-role session: wrong patient's box (AccessDenied)
+    # or a lied-about label (InvalidCiphertextException).
+    "KmsRefusedReader": (
+        '{ ($.eventSource = "kms.amazonaws.com") && ($.eventName = "Decrypt") && '
+        '(($.errorCode = "AccessDenied") || ($.errorCode = "InvalidCiphertextException")) && '
+        f'($.userIdentity.sessionContext.sessionIssuer.userName = "{READER_ROLE_NAME}") }}'
+    ),
+}
 
 # IAM users allowed to assume the reader role by hand, for the decrypt proof
 # (own record works, P007 denied). Whoever is listed here can pick ANY patient_id
@@ -206,7 +257,108 @@ class DataStack(Stack):
             },
         )
 
+        # --- 5. The security camera: CloudTrail -----------------------------
+        # Records every management call in the account: STS AssumeRole (with
+        # its session tags) and KMS Decrypt (with its encryption context, or
+        # the error). DynamoDB reads are "data events" and are NOT recorded.
+        # This is the account's only trail, so its management events are free.
+        trail_bucket = s3.Bucket(
+            self,
+            "AuditTrailBucket",
+            block_public_access=s3.BlockPublicAccess.BLOCK_ALL,
+            encryption=s3.BucketEncryption.S3_MANAGED,
+            enforce_ssl=True,
+            lifecycle_rules=[s3.LifecycleRule(expiration=Duration.days(30))],
+            removal_policy=RemovalPolicy.DESTROY,  # hackathon: OK to delete
+            auto_delete_objects=True,
+        )
+        trail_logs = logs.LogGroup(
+            self,
+            "AuditTrailLogs",
+            log_group_name=TRAIL_LOG_GROUP,
+            retention=logs.RetentionDays.ONE_WEEK,
+            removal_policy=RemovalPolicy.DESTROY,
+        )
+        cloudtrail.Trail(
+            self,
+            "AuditTrail",
+            trail_name="riverbend-audit",
+            bucket=trail_bucket,
+            send_to_cloud_watch_logs=True,
+            cloud_watch_log_group=trail_logs,
+            # ALL, not WRITE_ONLY: kms:Decrypt and sts:AssumeRole count as reads.
+            management_events=cloudtrail.ReadWriteType.ALL,
+            is_multi_region_trail=False,  # everything we run is in us-east-1
+            include_global_service_events=True,
+            enable_file_validation=True,  # proves the log files weren't edited
+        )
+
+        # --- 6. Tripwires: metric filters -> alarms -> email ---------------
+        # Optional email for alerts: cdk deploy -c alert_email=you@example.com
+        # (passed at deploy time so no address is ever committed).
+        alerts = sns.Topic(self, "SecurityAlerts", topic_name="riverbend-security-alerts")
+        alert_email = self.node.try_get_context("alert_email")
+        if alert_email:
+            alerts.add_subscription(subs.EmailSubscription(alert_email))
+
+        log_groups = {"tool": tool_logs, "trail": trail_logs}
+
+        def tripwire(alarm_name, metric_name, patterns, description):
+            # Each pattern becomes a metric filter that adds 1 to the alarm's
+            # metric on a match. Filters named "Tool..." watch the tool
+            # Lambda's log lines; the rest watch CloudTrail.
+            for filter_id, pattern in patterns.items():
+                source = log_groups["tool" if filter_id.startswith("Tool") else "trail"]
+                logs.MetricFilter(
+                    self,
+                    filter_id,
+                    log_group=source,
+                    filter_pattern=logs.FilterPattern.literal(pattern),
+                    metric_namespace=METRIC_NAMESPACE,
+                    metric_name=metric_name,
+                    metric_value="1",
+                )
+            alarm = cloudwatch.Alarm(
+                self,
+                metric_name + "Alarm",
+                alarm_name=alarm_name,
+                alarm_description=description,
+                metric=cloudwatch.Metric(
+                    namespace=METRIC_NAMESPACE,
+                    metric_name=metric_name,
+                    statistic="Sum",
+                    period=Duration.minutes(5),
+                ),
+                threshold=1,
+                comparison_operator=cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+                # Fire on ONE hit anywhere in the last 15 minutes. CloudTrail
+                # reaches CloudWatch Logs ~5-15 min late, so a 1-period window
+                # could miss it.
+                evaluation_periods=3,
+                datapoints_to_alarm=1,
+                treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,
+            )
+            alarm.add_alarm_action(cw_actions.SnsAction(alerts))
+            return alarm
+
+        honeytoken_alarm = tripwire(
+            "riverbend-honeytoken-touched",
+            "HoneytokenTouched",
+            HONEYTOKEN_PATTERNS,
+            f"Something reached the honeytoken patient {HONEYTOKEN_ID} ('Canary Test'). "
+            "No login exists for it, so this is never legitimate.",
+        )
+        lock_denied_alarm = tripwire(
+            "riverbend-lock-denied",
+            "LockDenied",
+            LOCK_DENIED_PATTERNS,
+            "A lock refused the patient reader role (KMS denied a decrypt, or the "
+            "tool reported a denial). Someone went for a record that isn't theirs.",
+        )
+
         # --- Outputs: values other scripts read after deploy ---------------
+        CfnOutput(self, "HoneytokenAlarmName", value=honeytoken_alarm.alarm_name)
+        CfnOutput(self, "LockDeniedAlarmName", value=lock_denied_alarm.alarm_name)
         CfnOutput(self, "TableName", value=table.table_name)
         CfnOutput(self, "KeyArn", value=key.key_arn)
         CfnOutput(self, "ReaderRoleArn", value=reader_role.role_arn)
