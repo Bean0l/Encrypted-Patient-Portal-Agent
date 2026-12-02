@@ -221,7 +221,8 @@ class Chat:
         if dropped:
             self.log(f"dropped extra tool arguments from the model: {dropped}")
         record_type = args.get("record_type")
-        if record_type not in RECORD_TYPES:
+        # Check the type first: a list or dict would crash the set lookup below.
+        if not isinstance(record_type, str) or record_type not in RECORD_TYPES:
             self.log(f"refused bad record_type {record_type!r}")
             return result(f"record_type must be one of {sorted(RECORD_TYPES)}.", "error")
 
