@@ -148,10 +148,13 @@ class Chat:
         # Our own cap on tool rounds per question. The harness's max_iterations
         # counts per call, and each handoff is a new call, so we limit it here
         # too (a poisoned record could try to make the agent loop).
-        for _ in range(MAX_TOOL_ROUNDS + 1):
+        # MAX_TOOL_ROUNDS rounds of tools, plus one last call for the model's answer.
+        for round_number in range(MAX_TOOL_ROUNDS + 1):
             text, stop_reason, tool_uses = self._invoke(messages)
             if stop_reason != "tool_use":
                 return text.strip()
+            if round_number == MAX_TOOL_ROUNDS:
+                break  # cap reached: do not run another round of tools
             # The harness paused for our inline tool(s). Run them, send results back.
             results = [self._run_tool(t) for t in tool_uses]
             if not results:
