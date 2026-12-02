@@ -1,7 +1,7 @@
 """Agent side (Steve): Cognito, AgentCore Gateway + Cedar, Guardrails."""
 from pathlib import Path
 
-from aws_cdk import CfnOutput, Duration, RemovalPolicy, Stack
+from aws_cdk import ArnFormat, CfnOutput, Duration, RemovalPolicy, Stack
 from aws_cdk import aws_bedrock as bedrock
 from aws_cdk import aws_bedrockagentcore as agentcore
 from aws_cdk import aws_cognito as cognito
@@ -10,6 +10,9 @@ from aws_cdk import aws_lambda as lambda_
 from constructs import Construct
 
 GATEWAY_CODE = str(Path(__file__).resolve().parent.parent / "gateway")
+
+# Carlos's records Lambda (deployed by the riverbend-data stack).
+RECORDS_TOOL_NAME = "riverbend-records-tool"
 
 # The chatbot's model. A "us." inference profile routes to us-east-1, us-east-2,
 # or us-west-2, so the role must allow the model in all three.
@@ -123,15 +126,19 @@ class AgentStack(Stack):
         # Read-only: it may look users up, never change them.
         user_pool.grant(interceptor_fn, "cognito-idp:AdminGetUser")
 
-        # Stand-in tool. Carlos's real records Lambda replaces this later.
-        echo_fn = lambda_.Function(
+        # The real tool: Carlos's records Lambda (riverbend-data stack).
+        # Found by name, so his stack needs no change. It only trusts the
+        # patient_id the interceptor stamped from the token.
+        records_fn = lambda_.Function.from_function_attributes(
             self,
-            "EchoTool",
-            function_name="riverbend-echo-tool",
-            runtime=lambda_.Runtime.PYTHON_3_13,
-            handler="echo_tool.handler",
-            code=lambda_.Code.from_asset(GATEWAY_CODE),
-            timeout=Duration.seconds(10),
+            "RecordsTool",
+            function_arn=self.format_arn(
+                service="lambda",
+                resource="function",
+                resource_name=RECORDS_TOOL_NAME,
+                arn_format=ArnFormat.COLON_RESOURCE_NAME,
+            ),
+            same_environment=True,
         )
 
         # Cedar rules engine: the second guard at the Gateway. Anything no
@@ -171,7 +178,7 @@ class AgentStack(Stack):
             "RecordsTarget",
             gateway_target_name="records",
             description="Reads the logged-in patient's own records.",
-            lambda_function=echo_fn,
+            lambda_function=records_fn,
             tool_schema=agentcore.ToolSchema.from_inline(
                 [
                     agentcore.ToolDefinition(
