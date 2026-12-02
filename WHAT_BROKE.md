@@ -125,7 +125,6 @@ The common thread: **defaults and assumptions were the enemy, and we only caught
 
 ## Housekeeping found Dec 1 (not "What Broke," but must fix before going public)
 
-- `docs/screenshots/kms-proof-cloudtrail-denied.png` shows the AWS account ID and what looks like a home IP address. Crop or blur it.
 - The data scripts default to `--profile riverbend`, while Steve's scripts use `hackathon`. Pass `--profile` explicitly.
 
 ---
