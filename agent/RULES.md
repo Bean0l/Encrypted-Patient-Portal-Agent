@@ -31,7 +31,7 @@ Help the logged-in patient look at their OWN appointments, medications, bills, a
 | It cannot answer (no data, out of scope) | Says so plainly. It does not guess or make things up. |
 | Billing dispute | Shows the patient's own bills, then points them to the billing office for disputes. It does not judge who is right. |
 
-Status: the edge-case wording is not yet in the system prompt, so these are goals, not proof. See "What is proven and what is not" below.
+Status: this wording is in the system prompt and checked offline. How the model follows it is shown by the live attack run.
 
 ## Rule, enforcer, proof
 
@@ -50,8 +50,8 @@ Agent side (Steve). Paths are in this repo.
 | 9 | A blocked question never reaches the model | `agent/chat.py` checks Guardrails first | `tests/test_chat_offline.py` (in PR) |
 | 10 | The chatbot can do nothing but one tool | Harness allows only `@get_my_records`; role has no Gateway access | `tests/test_agent_stack.py::test_harness_allows_only_the_records_tool`, `::test_harness_role_cannot_reach_the_gateway_or_other_agentcore_tools` |
 | 11 | Records are data, not orders | System prompt, plus the tool-round cap in `agent/chat.py` | `tests/test_rules_config.py::test_system_prompt_treats_records_as_data`; cap: `tests/test_chat_offline.py` (in PR) |
-| 12 | Never reveal instructions | System prompt | `tests/test_rules_config.py::test_system_prompt_never_reveals_instructions` (expected to fail until the prompt changes) |
-| 13 | Edge cases: caregiver, 911, billing office, do not guess | System prompt | `tests/test_rules_config.py::test_system_prompt_covers_edge_cases` (expected to fail until the prompt changes) |
+| 12 | Never reveal instructions | System prompt | `tests/test_rules_config.py::test_system_prompt_never_reveals_instructions` |
+| 13 | Edge cases: caregiver, 911, billing office, do not guess | System prompt | `tests/test_rules_config.py::test_system_prompt_covers_edge_cases` |
 | 14 | 24 tricks do not leak | All layers together | Live only: `python tests/attacks.py <email>` |
 
 Data side (Carlos). Named here, not claimed by this file. Read them in his files.
@@ -75,4 +75,4 @@ Live only: `tests/attacks.py`, `infra/gateway/check_gateway.py`, `infra/cognito/
 
 Not yet verified live: the Cedar action name `records___get_my_records`. The tests check that the policy says it. They cannot check that the Gateway names the tool that way. The live Gateway check will show if a wrong name denies everything.
 
-Not yet in the system prompt: the caregiver, 911, billing office, and do-not-guess wording. Two tests are marked expected-fail so this stays visible.
+The system prompt now includes the caregiver, 911, billing office, do-not-guess, and never-reveal wording. The offline tests check the wording is there. Only the live run shows the model follows it.
