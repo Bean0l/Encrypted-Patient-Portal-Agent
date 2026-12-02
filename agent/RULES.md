@@ -63,7 +63,7 @@ Data side (Carlos). Named here, not claimed by this file. Read them in his files
 | A session reads only its own rows | IAM reader role and DynamoDB row condition | `infra/tests/unit/test_data_stack.py::test_dynamodb_reads_limited_to_own_rows`; live: `data/prove_lock.py` |
 | The reader cannot write | IAM reader role | `infra/tests/unit/test_data_stack.py::test_reader_role_cannot_write` |
 
-The real tool Lambda is not on this branch yet. Today the Gateway calls a stand-in echo tool.
+The Gateway calls the real tool Lambda (`lambda/records_tool/handler.py`). Offline: `lambda/tests/test_records_tool.py`. Live: `infra/gateway/check_gateway.py`.
 
 ## What is proven and what is not
 
