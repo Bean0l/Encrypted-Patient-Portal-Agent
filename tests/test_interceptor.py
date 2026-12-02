@@ -243,7 +243,6 @@ def test_token_never_printed_on_refusal(ic, capsys, case):
     assert token not in text and SECRET_SIG not in text
 
 
-@pytest.mark.xfail(strict=True, reason="format check only tests length 4 and a P prefix; see notes/blocked.md")
 @pytest.mark.parametrize("bad", ["PABC", "P0 1", "P../"])
 def test_non_numeric_patient_id_refused(ic, bad):
     # Attack: Cognito value with the right length but not P plus 3 digits.
