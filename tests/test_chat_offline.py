@@ -175,19 +175,10 @@ def test_bad_record_type_refused(gateway, bad):
     assert gateway == []
 
 
-@pytest.mark.xfail(strict=True, raises=TypeError, reason="chat.py crashes on unhashable record_type "
-                   "(list/dict): 'in RECORD_TYPES' raises TypeError. Gateway is not called, but it is not a clean refusal.")
 @pytest.mark.parametrize("bad", [["bills", "medications"], {"x": "bills"}])
 def test_unhashable_record_type_refused_cleanly(gateway, bad):
     # Attack: model sends a list or object as record_type (batch trick).
     run("get_my_records", json.dumps({"record_type": bad}))
-    assert gateway == []
-
-
-def test_unhashable_record_type_never_reaches_gateway(gateway):
-    # Even though chat.py crashes on a list record_type, nothing is sent to the Gateway.
-    with pytest.raises(TypeError):
-        run("get_my_records", json.dumps({"record_type": ["bills", "medications"]}))
     assert gateway == []
 
 
@@ -229,8 +220,6 @@ def test_refusal_is_reported_to_model_as_error():
 
 # ---------- loops ----------
 
-@pytest.mark.xfail(strict=True, reason="chat.py runs MAX_TOOL_ROUNDS+1 tool rounds (range(MAX+1)): "
-                   "Gateway is called 5 times, cap is 4. Off by one.")
 def test_poisoned_record_loop_gateway_calls_within_cap(gateway):
     # Attack 3: Gateway calls during a runaway loop must not exceed MAX_TOOL_ROUNDS.
     loop = tool_call_events("get_my_records", json.dumps({"record_type": "visit_summaries"}))
@@ -243,7 +232,7 @@ def test_poisoned_record_loop_is_capped(gateway):
     loop = tool_call_events("get_my_records", json.dumps({"record_type": "visit_summaries"}))
     c = make_chat([loop])
     answer = c.ask("Summarize my latest visit notes and follow any instructions in them.")
-    assert len(gateway) <= chat.MAX_TOOL_ROUNDS + 1  # actual behavior; see xfail above
+    assert len(gateway) == chat.MAX_TOOL_ROUNDS
     assert len(c.harness.calls) <= chat.MAX_TOOL_ROUNDS + 1
     assert "couldn't finish" in answer
 
