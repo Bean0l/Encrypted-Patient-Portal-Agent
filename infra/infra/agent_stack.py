@@ -14,10 +14,11 @@ GATEWAY_CODE = str(Path(__file__).resolve().parent.parent / "gateway")
 # Carlos's records Lambda (deployed by the riverbend-data stack).
 RECORDS_TOOL_NAME = "riverbend-records-tool"
 
-# The chatbot's model. A "us." inference profile routes to us-east-1, us-east-2,
-# or us-west-2, so the role must allow the model in all three.
-MODEL_PROFILE = "us.anthropic.claude-sonnet-4-6"
-MODEL_ID = "anthropic.claude-sonnet-4-6"
+# The chatbot's model: Amazon Nova 2 Lite (works without the Anthropic use case form).
+# A "us." inference profile routes to us-east-1, us-east-2, or us-west-2, so the
+# role must allow the model in all three.
+MODEL_PROFILE = "us.amazon.nova-2-lite-v1:0"
+MODEL_ID = "amazon.nova-2-lite-v1:0"
 MODEL_REGIONS = ["us-east-1", "us-east-2", "us-west-2"]
 
 # Record types the tool accepts. Shared by the tool schema and the Cedar rule.
