@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Riverbend Family Clinic · Patient Portal</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <!-- Login screen -->
+  <main id="login-screen" class="screen login" hidden>
+    <div class="card">
+      <div class="brand">
+        <span class="mark" aria-hidden="true">R</span>
+        <div>
+          <h1>Riverbend Family Clinic</h1>
+          <p class="sub">Patient Portal</p>
+        </div>
+      </div>
+      <form id="login-form" novalidate>
+        <label for="email">Email</label>
+        <input id="email" name="email" type="email" autocomplete="username" required>
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required>
+        <p id="login-error" class="error" role="alert" hidden></p>
+        <button id="login-button" type="submit">Log in</button>
+      </form>
+      <p class="fine">Demo only. Every patient and record here is made up.</p>
+    </div>
+  </main>
+
+  <!-- Chat screen -->
+  <div id="chat-screen" class="screen chat" hidden>
+    <header class="topbar">
+      <div class="brand small">
+        <span class="mark" aria-hidden="true">R</span>
+        <span class="title">Riverbend Family Clinic</span>
+      </div>
+      <div class="who">
+        <span id="who"></span>
+        <button id="logout-button" type="button" class="ghost">Log out</button>
+      </div>
+    </header>
+
+    <main class="thread-wrap">
+      <ol id="thread" class="thread" aria-live="polite">
+        <li class="msg bot intro">
+          <div class="bubble">Hi! I can help with your appointments, medications, bills, and visit summaries. What would you like to know?</div>
+        </li>
+      </ol>
+    </main>
+
+    <form id="ask-form" class="composer">
+      <textarea id="question" rows="1" maxlength="2000"
+                placeholder="Ask about your appointments, medications, bills…" aria-label="Your question"></textarea>
+      <button id="send-button" type="submit">Send</button>
+    </form>
+    <p class="fine composer-note">Enter to send · Shift+Enter for a new line · Not for emergencies: call 911.</p>
+  </div>
+</body>
+</html>
