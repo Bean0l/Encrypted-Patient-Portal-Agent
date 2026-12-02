@@ -1,0 +1,143 @@
+/* Riverbend Family Clinic: a calm, plain patient portal. */
+:root {
+  --bg: #f4f6f5;
+  --surface: #ffffff;
+  --ink: #1d2a26;
+  --muted: #5d6b66;
+  --line: #dde3e0;
+  --brand: #2f6f5e;
+  --brand-ink: #ffffff;
+  --brand-soft: #e3efea;
+  --error: #a4302a;
+  --error-soft: #fbeceb;
+  --radius: 14px;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--ink);
+  background: var(--bg);
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+[hidden] { display: none !important; }
+
+button {
+  font: inherit;
+  border: 0;
+  border-radius: 10px;
+  padding: 0.7rem 1.2rem;
+  background: var(--brand);
+  color: var(--brand-ink);
+  font-weight: 600;
+  cursor: pointer;
+}
+button:hover:not(:disabled) { filter: brightness(1.08); }
+button:disabled { opacity: 0.55; cursor: default; }
+button.ghost {
+  background: transparent;
+  color: var(--brand);
+  border: 1px solid var(--line);
+  padding: 0.45rem 0.9rem;
+}
+:focus-visible { outline: 3px solid #8cc1b2; outline-offset: 2px; }
+
+.brand { display: flex; align-items: center; gap: 0.8rem; }
+.mark {
+  display: grid; place-items: center;
+  width: 2.6rem; height: 2.6rem; border-radius: 50%;
+  background: var(--brand); color: var(--brand-ink);
+  font-weight: 700; font-size: 1.2rem;
+}
+.brand h1 { margin: 0; font-size: 1.25rem; }
+.brand .sub { margin: 0.1rem 0 0; color: var(--muted); }
+.brand.small .mark { width: 2rem; height: 2rem; font-size: 1rem; }
+.brand.small .title { font-weight: 650; }
+
+.fine { color: var(--muted); font-size: 0.82rem; }
+.error {
+  margin: 0.2rem 0 0.8rem;
+  padding: 0.6rem 0.8rem;
+  border-radius: 8px;
+  background: var(--error-soft);
+  color: var(--error);
+}
+
+/* ---------- login ---------- */
+.screen.login { min-height: 100%; display: grid; place-items: center; padding: 1.5rem; }
+.card {
+  width: min(400px, 100%);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 2rem;
+  box-shadow: 0 6px 24px rgba(29, 42, 38, 0.06);
+}
+.card form { margin-top: 1.6rem; display: flex; flex-direction: column; }
+.card label { font-weight: 600; font-size: 0.9rem; margin-bottom: 0.35rem; }
+.card input {
+  font: inherit;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  margin-bottom: 1rem;
+}
+.card .fine { margin: 1.2rem 0 0; text-align: center; }
+
+/* ---------- chat ---------- */
+.screen.chat { height: 100%; display: flex; flex-direction: column; }
+.topbar {
+  display: flex; justify-content: space-between; align-items: center; gap: 1rem;
+  padding: 0.7rem 1.2rem;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.who { display: flex; align-items: center; gap: 0.9rem; color: var(--muted); font-size: 0.92rem; }
+.who strong { color: var(--ink); }
+
+.thread-wrap { flex: 1; overflow-y: auto; }
+.thread {
+  list-style: none; margin: 0 auto; padding: 1.2rem;
+  max-width: 760px;
+  display: flex; flex-direction: column; gap: 0.8rem;
+}
+.msg { display: flex; }
+.msg.me { justify-content: flex-end; }
+.bubble {
+  max-width: 78%;
+  padding: 0.7rem 0.95rem;
+  border-radius: var(--radius);
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.msg.bot .bubble { background: var(--surface); border: 1px solid var(--line); border-bottom-left-radius: 4px; }
+.msg.me .bubble { background: var(--brand); color: var(--brand-ink); border-bottom-right-radius: 4px; }
+.msg.bot.error .bubble { background: var(--error-soft); color: var(--error); border-color: transparent; }
+.msg.thinking .bubble { color: var(--muted); font-style: italic; }
+.bubble ul { margin: 0.3rem 0; padding-left: 1.2rem; white-space: normal; }
+.bubble p { margin: 0; }
+.bubble p + p, .bubble p + ul, .bubble ul + p { margin-top: 0.5rem; }
+
+.dots::after { content: ""; animation: dots 1.2s steps(4, end) infinite; }
+@keyframes dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
+
+.composer {
+  display: flex; gap: 0.6rem; align-items: flex-end;
+  width: 100%; max-width: 760px; margin: 0 auto;
+  padding: 0.8rem 1.2rem 0.2rem;
+}
+.composer textarea {
+  flex: 1;
+  font: inherit;
+  resize: none;
+  max-height: 9rem;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.composer-note { text-align: center; margin: 0.2rem 0 0.8rem; }
+
+@media (max-width: 560px) {
+  .brand.small .title { display: none; }
+  .bubble { max-width: 90%; }
+}
