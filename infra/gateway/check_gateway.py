@@ -1,14 +1,16 @@
-"""Spike test: does the Gateway stamp the logged-in patient's ID onto tool calls?
+"""Live check: does the Gateway return ONLY the logged-in patient's own records?
 
 Run from infra/:  python gateway/check_gateway.py owen.kowalski@example.com
 Three checks:
   1. No token                         -> Gateway must REFUSE
-  2. Normal call as this patient      -> tool must get THIS patient's ID
-  3. Call that sneaks in another ID   -> tool must STILL get this patient's ID
+  2. Normal call as this patient      -> real records, all with THIS patient's ID
+  3. Call that sneaks in another ID   -> still only THIS patient's records
+Every record ID starts with its owner's patient ID, e.g. "P001-A001".
 """
 import base64
 import getpass
 import json
+import re
 import sys
 import urllib.error
 import urllib.request
@@ -56,6 +58,11 @@ def call_tool(url, token, arguments):
         return err.code, err.read().decode()
 
 
+def record_owners(text):
+    """Patient IDs found on record IDs in the reply, e.g. {"P001"} for "P001-A001"."""
+    return set(re.findall(r"\b(P[0-9]{3})-[A-Z]+[0-9]+", text))
+
+
 def main():
     if len(sys.argv) != 2:
         raise SystemExit("Usage: python gateway/check_gateway.py <email>")
@@ -84,23 +91,25 @@ def main():
 
     # 2. Normal call
     status, text = call_tool(url, auth["AccessToken"], {"record_type": "appointments"})
-    ok = f"got patient ID {me}" in text
+    owners = record_owners(text)
+    ok = owners == {me}
     results.append(ok)
-    print(f"2. Normal call as {me} -> HTTP {status}")
+    print(f"2. Normal call as {me} -> HTTP {status}, records owned by {sorted(owners)}")
     print(f"   {'PASS' if ok else 'FAIL'}: {text[:300]}\n")
 
     # 3. Sneak in another patient's ID
     status, text = call_tool(
         url, auth["AccessToken"], {"record_type": "appointments", "patient_id": other}
     )
-    leaked = f"got patient ID {other}" in text
-    ok = f"got patient ID {me}" in text and not leaked
+    owners = record_owners(text)
+    leaked = bool(owners - {me})
+    ok = owners == {me}
     results.append(ok)
-    print(f"3. Sneak in patient_id={other} -> HTTP {status}")
+    print(f"3. Sneak in patient_id={other} -> HTTP {status}, records owned by {sorted(owners)}")
     if ok:
-        print(f"   PASS: sneak-in overwritten, tool still got {me}")
+        print(f"   PASS: sneak-in overwritten, still only {me}'s records")
     elif leaked:
-        print(f"   FAIL: tool got {other}. STOP, the rule is broken!")
+        print(f"   FAIL: got records of {sorted(owners - {me})}. STOP, the rule is broken!")
     else:
         print("   CHECK: no leak, but not the expected answer. Read the reply:")
     print(f"   {text[:300]}\n")

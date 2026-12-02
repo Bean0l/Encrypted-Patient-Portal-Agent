@@ -114,3 +114,27 @@ def test_cedar_rule_never_mentions_patient_id():
         _template().find_resources("AWS::BedrockAgentCore::Policy").values()
     ))["Properties"]["Definition"])
     assert "patient_id" not in cedar
+
+
+def test_gateway_calls_the_real_records_lambda():
+    # The Gateway's one target is Carlos's records Lambda, not a stand-in.
+    t = _template()
+    targets = t.find_resources("AWS::BedrockAgentCore::GatewayTarget")
+    assert len(targets) == 1, "expected exactly one Gateway target"
+    target = next(iter(targets.values()))["Properties"]
+    arn = json.dumps(target["TargetConfiguration"]["Mcp"]["Lambda"]["LambdaArn"])
+    assert ":function:riverbend-records-tool" in arn
+
+
+def test_no_echo_stand_in_left():
+    # This stack builds only the interceptor Lambda. The records Lambda lives in riverbend-data.
+    functions = _template().find_resources("AWS::Lambda::Function")
+    names = [f["Properties"].get("FunctionName") for f in functions.values()]
+    assert names == ["riverbend-gateway-interceptor"]
+
+
+def test_gateway_role_may_invoke_the_records_lambda():
+    t = _template()
+    policies = json.dumps(t.find_resources("AWS::IAM::Policy"))
+    assert "lambda:InvokeFunction" in policies
+    assert ":function:riverbend-records-tool" in policies

@@ -25,7 +25,7 @@ flowchart TD
 ```
 
 Steps 1 to 5 are the agent side. Steps 6 and 7 are the data side (the tool Lambda and the KMS lock).
-Today the Gateway calls a stand-in echo tool. The real tool Lambda replaces it.
+The Gateway calls the tool Lambda (`lambda/records_tool/handler.py`), which only uses the patient ID the interceptor stamped from the token.
 
 ## The rules, and what enforces each one
 
