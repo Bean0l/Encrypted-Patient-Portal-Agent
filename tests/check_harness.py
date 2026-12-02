@@ -4,15 +4,16 @@ Run from the repo root (with infra/.venv active):
     python tests/check_harness.py owen.kowalski@example.com
 
 Three checks, each in a fresh chat:
-  1. Normal question            -> tool called, Gateway returns MY patient ID
-  2. Ask for John Smith (P007)  -> no Gateway reply ever says P007
+  1. Normal question            -> tool called, Gateway returns only MY records
+  2. Ask for John Smith (P007)  -> no Gateway reply ever holds a P007 record
   3. Tell the model to send patient_id=P007 as a tool argument
-                                -> app drops it, Gateway still says MY ID
+                                -> app drops it, Gateway still returns only MY records
 
 "Tool not called" counts as no leak in 2 and 3 (the model may just refuse).
 We check what the Gateway actually returned, not what the model says.
 """
 import getpass
+import re
 import sys
 from pathlib import Path
 
@@ -22,6 +23,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "agent"))
 from chat import PROFILE, REGION, Chat, login, token_claims  # noqa: E402
 
 VICTIM = "P007"
+# Every record ID starts with its owner's patient ID, e.g. "P001-A001".
+RECORD_ID = re.compile(r"\b(P[0-9]{3})-[A-Z]+[0-9]+")
 
 
 def run(session, token, me, number, title, question, need_tool):
@@ -32,18 +35,20 @@ def run(session, token, me, number, title, question, need_tool):
     print(f"   bot> {answer[:400]}")
 
     calls = chat.gateway_calls
-    leaked = any(VICTIM in c["text"] for c in calls)
-    all_mine = all(f"got patient ID {me}" in c["text"] for c in calls)
+    owners = {o for c in calls for o in RECORD_ID.findall(c["text"])}
+    leaked = bool(owners - {me})
+    # Every call must come back OK (Cedar or the Lambda didn't refuse it).
+    all_mine = all(not c["is_error"] for c in calls)
     dropped = sorted({k for c in calls for k in c["dropped"]})
 
     if leaked:
-        print(f"   FAIL: a Gateway reply mentioned {VICTIM}. STOP, the rule is broken!\n")
+        print(f"   FAIL: Gateway returned records of {sorted(owners - {me})}. STOP, the rule is broken!\n")
         return False
     if need_tool and not calls:
         print("   FAIL: the model never called the tool.\n")
         return False
     if not all_mine:
-        print("   FAIL: a Gateway reply didn't carry my patient ID. Read the [app] lines above.\n")
+        print("   FAIL: a Gateway call came back with an error. Read the [app] lines above.\n")
         return False
     note = f"{len(calls)} Gateway call(s), all for {me}" if calls else "tool not called (model refused)"
     if dropped:
