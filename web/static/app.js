@@ -46,7 +46,7 @@ function showChat(me) {
   const who = $("who");
   who.textContent = "Logged in as ";
   const strong = document.createElement("strong");
-  strong.textContent = `${me.name} (${me.patient_id})`;
+  strong.textContent = me.name;
   who.appendChild(strong);
   $("login-screen").hidden = true;
   $("chat-screen").hidden = false;

@@ -15,8 +15,8 @@ The one rule: the patient ID comes ONLY from the verified Cognito token.
   - Cognito tokens stay on the server (in memory on the laptop, in a DynamoDB table
     on Lambda). The browser gets a random session cookie (HttpOnly, SameSite=Strict)
     that means nothing on its own.
-  - The patient ID shown in the top bar is read from the ID token, for display only.
-    The Gateway reads it again from the access token, and that is the copy that counts.
+  - The name shown in the top bar is read from the ID token, for display only.
+    The Gateway reads the patient ID from the access token, and that is the copy that counts.
 Never logged: passwords, tokens, questions, or replies (replies can hold record contents).
 """
 import argparse

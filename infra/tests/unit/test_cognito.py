@@ -30,6 +30,7 @@ def test_patient_id_is_immutable():
 def test_app_can_read_but_not_write_patient_id():
     client = _only(_template(), "AWS::Cognito::UserPoolClient")
     assert "custom:patient_id" in client["ReadAttributes"]
+    assert "name" in client["ReadAttributes"]  # full name for the web page's top bar
     # WriteAttributes must be set (unset = everything writable) and leave it out.
     assert client["WriteAttributes"], "WriteAttributes must not be empty"
     assert "custom:patient_id" not in client["WriteAttributes"]
