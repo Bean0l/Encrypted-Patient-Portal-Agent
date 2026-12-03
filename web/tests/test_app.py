@@ -152,6 +152,13 @@ def test_login_works_and_cookie_is_httponly_and_strict(client):
     assert "Path=/" in cookie
 
 
+
+def test_top_bar_name_is_the_full_name_from_the_id_token(client, fake_login):
+    fake_login.claims_override = {"email": "owen.kowalski@example.com", "name": "Owen Kowalski",
+                                  "custom:patient_id": "P001", "exp": NOW + 3600}
+    assert log_in(client).get_json()["name"] == "Owen Kowalski"
+    assert client.get("/api/me").get_json()["name"] == "Owen Kowalski"
+
 def test_chat_is_built_with_the_access_token_and_quiet(client):
     log_in(client)
     (c,) = FakeChat.instances

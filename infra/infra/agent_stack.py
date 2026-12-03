@@ -97,9 +97,10 @@ class AgentStack(Stack):
             user_pool_client_name="riverbend-portal",
             generate_secret=False,
             auth_flows=cognito.AuthFlow(user_password=True, user_srp=True),
-            # The app may READ patient_id (so it shows up in the ID token)...
+            # The app may READ patient_id and the full name (so they show up in
+            # the ID token; the web page's top bar shows the name)...
             read_attributes=cognito.ClientAttributes()
-            .with_standard_attributes(email=True, email_verified=True)
+            .with_standard_attributes(email=True, email_verified=True, fullname=True)
             .with_custom_attributes("patient_id"),
             # ...but may only WRITE the display name. Never leave this unset:
             # if it's unset, Cognito lets the app write every attribute.

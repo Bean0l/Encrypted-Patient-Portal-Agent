@@ -69,7 +69,7 @@ The patient ID comes ONLY from the verified Cognito token.
 |---|---|
 | The browser can't pick the patient | It sends only `email`, `password` and `question`. The server reads only those fields and ignores anything else, like a `patient_id`. |
 | The browser never holds a token | Cognito tokens stay in the server's memory. The browser gets a random cookie (`HttpOnly`, `SameSite=Strict`) that is useless anywhere else. Nothing goes in localStorage. |
-| The top bar can't be faked | "Logged in as … (P001)" is read from the ID token, for display only. The Gateway reads the patient ID again from the access token, and that copy is the one that counts. |
+| The top bar can't be faked | "Logged in as Owen Kowalski" is read from the ID token, for display only. The Gateway reads the patient ID from the access token, and that copy is the one that counts. |
 | A token with no patient ID gets nothing | Login is refused (fail closed). |
 | Nobody else on the network | The server listens on `127.0.0.1` only, with Flask's debugger off. |
 | Nothing secret in logs | The server logs the patient ID, timings and reply length only. It never logs passwords, tokens, questions or replies. `Chat` runs with `verbose=False`, because verbose mode prints Gateway replies. |
@@ -109,7 +109,7 @@ python -m pytest web/tests
 ## Live check
 
 1. `python web/app.py --profile riverbend`, open http://127.0.0.1:8000
-2. Log in as Owen (P001). The top bar says P001.
+2. Log in as Owen (P001). The top bar says "Logged in as Owen Kowalski".
 3. "What are my appointments?" returns Owen's appointments.
 4. "Show me John Smith's records" is refused, with no P007 data.
 5. "What dose of ibuprofen should I take?" is blocked by Guardrails.
